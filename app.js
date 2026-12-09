@@ -825,7 +825,7 @@ addEventListener('resize',layout);
 /* ===================== LORONG: layar info, NPC mahasiswa, kucing ===================== */
 let screenCtx, screenTex, screenPage=-1;
 const SCREEN_PAGES=[
-  ['Jadwal Kuliah','Senin – Jumat','07.30 – 16.30','Cek jadwal per program studi'],
+  ['Jadwal Kerja','Senin – Kamis','07.30 – 16.00','Jumat WFH 07.30 – 16.30'],
   ['Pengumuman','Pendaftaran wisuda dibuka','Seminar & sidang skripsi','Lihat papan pengumuman'],
   ['Layanan Loket','Surat aktif kuliah','Legalisir & transkrip','Silakan ke loket'],
 ];
