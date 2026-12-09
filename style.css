@@ -132,4 +132,5 @@ table.acc input[type=color]{width:40px;height:34px;border:0;background:none;padd
   #views{bottom:70px}
   #demo{bottom:auto;top:62px;font-size:11px}
   #pop{left:12px!important;right:12px;width:auto;top:auto!important;bottom:70px}
-}
+}.sbtn:disabled{opacity:.4;cursor:not-allowed}
+.sbtn:disabled:hover{background:rgba(255,255,255,.03)}

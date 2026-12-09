@@ -13,13 +13,25 @@ const CONFIG = {
 const STATUS = {
   kerja:     {label:'Kerja',          emoji:'💻', color:'#4cc38a'},
   istirahat: {label:'Istirahat',      emoji:'☕', color:'#ffb547'},
-  izin:      {label:'Izin',           emoji:'🏠', color:'#8a93a6'},
+  keluar:    {label:'Lagi Keluar',    emoji:'🚶', color:'#38bdf8'},
+  cuti:      {label:'Cuti',           emoji:'🌴', color:'#8a93a6'},
   pingpong:  {label:'Main Pingpong',  emoji:'🏓', color:'#4fb3ff'},
   ngobrol:   {label:'Ngobrol',        emoji:'💬', color:'#c58cff'},
   rapat:     {label:'Rapat',          emoji:'📋', color:'#ff7a59'},
   ngemil:    {label:'Minum / Ngemil', emoji:'🍪', color:'#ff8fb1'},
 };
 const STATUS_KEYS = Object.keys(STATUS);
+/* Status yang membuat karakter tidak ada di ruangan */
+const OUT = new Set(['keluar','cuti']);
+/* Cuti hanya boleh dipilih kalau memang tidak hadir di kantor:
+   sedang 'Lagi Keluar' / sudah 'Cuti', atau belum mengubah status sama sekali hari ini. */
+function canCuti(u){
+  if(!u) return false;
+  if(u.status==='cuti'||u.status==='keluar') return true;
+  const d0=new Date(); d0.setHours(0,0,0,0);
+  return !u.updatedAt || new Date(u.updatedAt) < d0;
+}
+const CUTI_MSG='Cuti hanya bisa dipilih kalau tidak hadir di kantor (pilih "Lagi Keluar" dulu)';
 
 /* ---------- Denah (koordinat dalam piksel gambar denah) ---------- */
 const S = 0.03, OX = 682.5, OY = 379;           // 1 px = 3 cm
@@ -104,9 +116,9 @@ let memDb = null;
 function demoDb(){
   let db = store.get('vo_demo_db_v1') || memDb;
   if(!db){
-    const init = ['kerja','istirahat','kerja','kerja','pingpong','kerja','ngemil','kerja','izin'];
+    const init = ['kerja','istirahat','kerja','kerja','pingpong','kerja','ngemil','kerja','cuti'];
     db = {users: SEATS.map((s,i)=>({id:s.id,name:s.name,username:s.id,gender:s.gender,style:s.style,color:s.color,
-          role:s.manager?'manager':'karyawan',status:init[i],note:init[i]==='izin'?'Ada urusan keluarga':'',
+          role:s.manager?'manager':'karyawan',status:init[i],note:init[i]==='cuti'?'Ada urusan keluarga':'',
           updatedAt:new Date(Date.now()-(i*13+5)*60000).toISOString(),updatedBy:s.name,password:'demo'})), sessions:{}};
   }
   return db;
@@ -131,6 +143,7 @@ async function demoApi(b){
       const t = db.users.find(u=>u.id===b.userId); if(!t) fail('Akun tidak ditemukan');
       if(t.id!==me.id && me.role!=='manager') fail('Tidak punya akses');
       if(!STATUS[b.status]) fail('Status tidak dikenal');
+      if(b.status==='cuti' && !canCuti(t)) fail(CUTI_MSG);
       t.status=b.status; t.note=String(b.note||'').slice(0,80); t.updatedAt=new Date().toISOString(); t.updatedBy=me.name;
       demoSave(db); return {ok:true, user:pub(t)};
     }
@@ -537,7 +550,7 @@ function computeTargets(){
   for(const seat of SEATS){
     const u=byId[seat.id]; if(!u) continue;
     const st=u.status;
-    if(st==='izin'){ T[u.id]={hidden:true}; continue; }
+    if(OUT.has(st)){ T[u.id]={hidden:true}; continue; }
     if(st==='kerja'||st==='ngobrol'){
       const f=FACE[seat.face]; const x=mx(seat.chair[0])-f[0]*.04, z=mz(seat.chair[1])-f[1]*.04;
       let rot=Math.atan2(f[0],f[1]);
@@ -632,6 +645,7 @@ const isMgr=()=>{ const u=me(); return !!u && u.role==='manager'; };
 const canEdit=id=>{ const u=me(); return !!u && (u.id===id || u.role==='manager'); };
 
 function applyUsers(list){
+  list.forEach(u=>{ if(u.status==='izin') u.status='cuti'; });
   users=list.filter(u=>SEAT[u.id]).sort((a,b)=>SEATS.indexOf(SEAT[a.id])-SEATS.indexOf(SEAT[b.id]));
   for(const k in byId) delete byId[k];
   users.forEach(u=>byId[u.id]=u);
@@ -645,7 +659,7 @@ function render(){
   // summary
   const cnt={}; users.forEach(u=>cnt[u.status]=(cnt[u.status]||0)+1);
   $('#summary').innerHTML=STATUS_KEYS.filter(k=>cnt[k]).map(k=>`<div class="sum"><i style="background:${STATUS[k].color}"></i>${STATUS[k].label}<b>${cnt[k]}</b></div>`).join('');
-  const present=users.filter(u=>u.status!=='izin').length;
+  const present=users.filter(u=>u.status!=='cuti').length;
   $('#teamCount').textContent=`${present}/${users.length} hadir`;
   $('#sheetTitle').textContent=`Tim · ${present}/${users.length} hadir`;
   // auth area
@@ -658,8 +672,8 @@ function render(){
     const noteFocused=document.activeElement&&document.activeElement.id==='myNote';
     if(!noteFocused){
       mine.innerHTML=`<div class="hd"><h3>Status saya</h3>${u.role==='manager'?'<span class="badge">MANAGER</span>':''}</div>
-        <div class="grid">${STATUS_KEYS.map(k=>sBtn(k,u.status===k)).join('')}</div>
-        <input class="note" id="myNote" maxlength="80" placeholder="Catatan (opsional), mis. izin sakit" value="${esc(u.note||'')}">`;
+        <div class="grid">${STATUS_KEYS.map(k=>sBtn(k,u.status===k,u)).join('')}</div>
+        <input class="note" id="myNote" maxlength="80" placeholder="Catatan (opsional), mis. rapat di rektorat" value="${esc(u.note||'')}">`;
       mine.querySelectorAll('.sbtn').forEach(b=>b.onclick=()=>setStatus(u.id,b.dataset.s,$('#myNote').value));
       $('#myNote').onkeydown=e=>{ if(e.key==='Enter'){ setStatus(u.id,u.status,e.target.value); e.target.blur(); } };
     }
@@ -673,17 +687,18 @@ function render(){
   $('#list').querySelectorAll('.row').forEach(r=>r.onclick=()=>{ openPop(r.dataset.id); focusChar(r.dataset.id); });
   // tags
   for(const x of users){ const c=chars[x.id]; if(!c) continue; const s=STATUS[x.status]||STATUS.kerja;
-    c.tag.className='tag'+(u&&u.id===x.id?' me':'')+(x.status==='izin'?' away':'')+(selected===x.id?' sel':'');
+    c.tag.className='tag'+(u&&u.id===x.id?' me':'')+(OUT.has(x.status)?' away':'')+(selected===x.id?' sel':'');
     c.tag.innerHTML=`<span class="em" style="background:${s.color}">${s.emoji}</span>${x.role==='manager'?'<span class="crown">★</span>':''}${esc(x.name)}`;
-    const scr=screens[x.id]; if(scr) scr.emissiveIntensity=x.status==='kerja'?.9:x.status==='izin'?0:.15;
+    const scr=screens[x.id]; if(scr) scr.emissiveIntensity=x.status==='kerja'?.9:OUT.has(x.status)?0:.15;
   }
   if(selected) renderPop();
 }
-const sBtn=(k,on)=>`<button class="sbtn ${on?'on':''}" data-s="${k}" style="--c:${STATUS[k].color}"><span class="e">${STATUS[k].emoji}</span>${STATUS[k].label}</button>`;
+const sBtn=(k,on,u)=>`<button class="sbtn ${on?'on':''}" data-s="${k}" ${k==='cuti'&&!on&&!canCuti(u)?'disabled title="Cuti hanya bisa kalau tidak hadir di kantor"':''} style="--c:${STATUS[k].color}"><span class="e">${STATUS[k].emoji}</span>${STATUS[k].label}</button>`;
 
 async function setStatus(id,status,note){
   const u=byId[id]; if(!u) return;
   const prev={...u};
+  if(status==='cuti'&&!canCuti(u)){ toast(CUTI_MSG,true); return; }
   Object.assign(u,{status,note:String(note||'').slice(0,80),updatedAt:new Date().toISOString(),updatedBy:me()?.name});
   retarget(); render();
   try{ await api('setStatus',{userId:id,status,note:u.note}); if(id!==me()?.id) toast(`${u.name}: ${STATUS[status].label}`); }
@@ -700,7 +715,7 @@ function renderPop(){
     <div class="ps">${s.emoji} ${s.label} · ${esc(fmtSince(u.updatedAt))}</div></div><button class="x" aria-label="Tutup">×</button></div>
     ${u.note?`<div class="ps">“${esc(u.note)}”</div>`:''}
     ${u.updatedBy&&u.updatedBy!==u.name?`<div class="ps">diatur oleh ${esc(u.updatedBy)}</div>`:''}
-    ${canEdit(u.id)?`<div class="grid">${STATUS_KEYS.map(k=>sBtn(k,u.status===k)).join('')}</div>`:''}`;
+    ${canEdit(u.id)?`<div class="grid">${STATUS_KEYS.map(k=>sBtn(k,u.status===k,u)).join('')}</div>`:''}`;
   p.style.display='block';
   p.querySelector('.x').onclick=closePop;
   p.querySelectorAll('.sbtn').forEach(b=>b.onclick=()=>setStatus(u.id,b.dataset.s,u.note));
@@ -772,7 +787,7 @@ if(DEMO){
   $('#demoHint').innerHTML='Mode demo: username = nama meja huruf kecil (mis. <b>thareq</b> untuk manager, <b>ana</b>), password <b>demo</b>.';
   setInterval(()=>{
     const db=demoDb(); const pool=db.users.filter(u=>!session||u.id!==session.user.id); const u=pool[Math.floor(Math.random()*pool.length)];
-    const w=['kerja','kerja','kerja','istirahat','ngemil','pingpong','ngobrol','rapat','izin']; let s; do{ s=w[Math.floor(Math.random()*w.length)]; }while(s===u.status);
+    const w=['kerja','kerja','kerja','istirahat','ngemil','pingpong','ngobrol','rapat','keluar']; let s; do{ s=w[Math.floor(Math.random()*w.length)]; }while(s===u.status);
     u.status=s; u.note=''; u.updatedAt=new Date().toISOString(); u.updatedBy=u.name; demoSave(db); poll();
   }, 20000);
 }
